@@ -1,0 +1,24 @@
+{{define "layout"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Title}} | goapp</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <nav>
+      <a href="/"{{if eq .Path "/"}} aria-current="page"{{end}}>Home</a>
+      <a href="/about"{{if eq .Path "/about"}} aria-current="page"{{end}}>About</a>
+      <a href="/notes"{{if eq .Path "/notes"}} aria-current="page"{{end}}>Notes</a>
+      <a href="/status"{{if eq .Path "/status"}} aria-current="page"{{end}}>Status</a>
+    </nav>
+  </header>
+  <main>
+    <h1>{{.Title}}</h1>
+    {{template "content" .Data}}
+  </main>
+</body>
+</html>
+{{end}}

@@ -1,0 +1,44 @@
+# Claims one volume of each kind and writes to both from a test pod.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: db-data
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: azuredisk-db
+  resources:
+    requests:
+      storage: 64Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: shared-files
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: azurefile-nfs-shared
+  resources:
+    requests:
+      storage: 100Gi # minimum size of a premium share
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: storage-test
+spec:
+  containers:
+    - name: test
+      image: mcr.microsoft.com/azurelinux/busybox:1.36
+      command: [sh, -c, "echo ok > /db/test && echo ok > /shared/test && df -h /db /shared && sleep 3600"]
+      volumeMounts:
+        - name: db
+          mountPath: /db
+        - name: shared
+          mountPath: /shared
+  volumes:
+    - name: db
+      persistentVolumeClaim:
+        claimName: db-data
+    - name: shared
+      persistentVolumeClaim:
+        claimName: shared-files

@@ -1,0 +1,18 @@
+# One file share, mounted by every pod.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ .Values.storage.log.claimName }}
+  namespace: {{ .Values.namespace.name }}
+  labels:
+    app.kubernetes.io/name: {{ .Chart.Name }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  annotations:
+    # Keep the logs on "helm uninstall". A reinstall uses the same claim again.
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: {{ .Values.storage.log.storageClassName }}
+  resources:
+    requests:
+      storage: {{ .Values.storage.log.size }}

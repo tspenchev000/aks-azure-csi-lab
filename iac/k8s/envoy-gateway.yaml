@@ -1,0 +1,67 @@
+# Envoy as the HTTP entry point of the cluster. Install Envoy Gateway first, see
+# iac/README.md. Apps attach to this Gateway with an HTTPRoute.
+
+# Puts Envoy's internal load balancer on a fixed address in subnet-ingress.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: ingress
+  namespace: envoy-gateway-system
+spec:
+  provider:
+    type: Kubernetes
+    kubernetes:
+      envoyService:
+        type: LoadBalancer
+        # Keeps the client address. Azure then probes the node's health port, so
+        # a 404 from Envoy on "/" does not mark it as unhealthy.
+        externalTrafficPolicy: Local
+        # The jump VM forwards outside traffic with the client's public address as the
+        # source. The node NSG lets in only VNet addresses unless the service lists source
+        # ranges: then AKS adds a rule for them. Narrow this to limit who can connect.
+        loadBalancerSourceRanges:
+          - 0.0.0.0/0
+        annotations:
+          service.beta.kubernetes.io/azure-load-balancer-internal: "true"
+          service.beta.kubernetes.io/azure-load-balancer-internal-subnet: subnet-ingress
+          # First usable address of subnet-ingress. The jump VM forwards to it.
+          service.beta.kubernetes.io/azure-load-balancer-ipv4: 10.237.2.4
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: envoy
+spec:
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller
+  parametersRef:
+    group: gateway.envoyproxy.io
+    kind: EnvoyProxy
+    name: ingress
+    namespace: envoy-gateway-system
+---
+# Outside traffic arrives on 443, the only port that the jump VM forwards. Port 80
+# is reachable only inside the VNet. iac/README.md shows how to create ingress-tls.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: ingress
+  namespace: envoy-gateway-system
+spec:
+  gatewayClassName: envoy
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      allowedRoutes:
+        namespaces:
+          from: All
+    - name: https
+      protocol: HTTPS
+      port: 443
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: ingress-tls
+      allowedRoutes:
+        namespaces:
+          from: All

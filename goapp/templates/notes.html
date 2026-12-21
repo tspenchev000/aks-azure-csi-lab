@@ -1,0 +1,18 @@
+{{define "content"}}
+<p>Notes are visible to everyone who can open this site, and are cleared when the server stops.</p>
+<form method="post" action="/notes">
+  <label for="text">New note</label>
+  <textarea id="text" name="text" rows="3" maxlength="{{.MaxLength}}" required>{{.Draft}}</textarea>
+  {{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+  <button type="submit">Add note</button>
+</form>
+{{if .Notes}}
+<ul class="notes">
+  {{range .Notes}}
+  <li><p>{{.Text}}</p><time datetime="{{.Created.Format "2006-01-02T15:04:05Z07:00"}}">{{.Created.Format "2 Jan 2006, 15:04"}}</time></li>
+  {{end}}
+</ul>
+{{else}}
+<p>No notes yet.</p>
+{{end}}
+{{end}}

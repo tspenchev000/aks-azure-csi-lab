@@ -1,0 +1,9 @@
+{{- if .Values.namespace.create }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ .Values.namespace.name }}
+  annotations:
+    # "helm uninstall" must not delete everything else in the namespace.
+    helm.sh/resource-policy: keep
+{{- end }}

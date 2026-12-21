@@ -1,0 +1,76 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Purpose
+
+`aks-azure-csi-lab` tests the Azure Disk (ReadWriteOnce) and Azure Files NFS (ReadWriteMany) CSI drivers on a private AKS cluster. goapp is only the workload that mounts the volumes. The root `README.md` has the overview.
+
+What was built, and why it is the way it is:
+
+- **Storage**: two storage classes, both `Retain`. NFS uses a pre-created premium account behind a private endpoint, because with a service endpoint the file driver tries to change the VNet's subnets, which it is not allowed to do.
+- **Workload**: goapp was changed from a Deployment to a StatefulSet when the volumes were added.
+- **Ingress**: moved from the Azure gateway add-on (Application Gateway for Containers) to Envoy Gateway. The add-on's templates remain, switched off.
+- **Outside access**: HTTPS goes through the jump VM, which needed the two security rules described under Infrastructure.
+- **Cluster users**: `iac/k8s/user-to-project.yaml` gives one user edit access to a namespace, and `tests/new-user.txt` is a manual test of client certificate sign-in. The AKS template does not enable Entra ID, so the user name in the RoleBinding must match the certificate's CN.
+
+## Layout
+
+- `goapp/`: a Go web server (Go 1.25+, standard library only). It is its own module, so run Go commands from inside `goapp/`.
+- `build/`: the Dockerfile, the publish script and the Helm chart that deploys goapp.
+- `iac/`: Bicep templates for the Azure network, a private AKS cluster and its storage. `iac/README.md` has the provisioning steps and their order, and `iac/greenfield.md` a full delete and redeploy.
+- `tests/`: manual test notes, not run by any tool.
+- `nogit/`: local certificates and keys, ignored by git. Never commit them or print their contents. The repository is meant to be public, so keep subscription IDs and other private values out of tracked files too.
+
+## Commands
+
+From `goapp/`:
+
+```
+go run .                              # serve on http://localhost:8080
+go run . -addr localhost:9000         # use another address
+go build                              # build the executable
+go test ./...                         # run all tests
+go test -run TestPages//about ./...   # run a single test
+go vet ./... && gofmt -l .            # lint
+```
+
+Windows checkouts have CRLF line endings, so there `gofmt -l` lists files that are correctly formatted. In Bash, check the content only:
+
+```
+for f in *.go; do tr -d '\r' < $f | gofmt -d; done
+```
+
+From the repository root:
+
+```
+docker build -f build/Dockerfile goapp        # the build context is goapp/
+helm lint build/helm
+helm template test build/helm                 # render the manifests
+az bicep build --file iac/<name>.bicep --stdout   # validate a template
+build/publish.ps1                             # PowerShell: build and push the next 0.1.x image to Docker Hub
+```
+
+## goapp
+
+- `main.go` handles flags, timeouts and graceful shutdown. `server.go` has the routes, handlers and in-memory notes, which are lost on restart.
+- Each page is `templates/layout.html` plus a template that defines `content`. `templates/` and `static/` are embedded at build time, so restart the server to see changes to them.
+- To add a page: create its template, add its name to the list in `newServer`, add a route in `routes`, and add a nav link in `layout.html`.
+- Static files are routed individually, so a new one needs its own route.
+- `requestlog.go` appends every requested URL except the probes to the file named by the `REQUEST_LOG` environment variable, which the Helm chart sets. If it is unset, nothing is logged.
+
+## Deployment
+
+- `publish.ps1` only updates `build/VERSION`. To deploy the new image, also set `image.tag` in `build/helm/values.yaml` and `appVersion` in `Chart.yaml`.
+- goapp runs as a StatefulSet, because each pod needs its own ReadWriteOnce disk at `/data`. All pods share one ReadWriteMany volume at `/log`. goapp does not use `/data` yet.
+- The container runs as non-root user 65532 (distroless, no shell). The chart's `fsGroup` must match it. For a shell, the chart adds a busybox `shell` container with the same user and mounts (`shell.enabled`).
+- The storage class names in `build/helm/values.yaml` must match `iac/k8s/storage-classes.yaml`. That file has placeholders and cannot be applied as is; see `iac/README.md`.
+
+## Infrastructure
+
+- The templates deploy to two resource groups: `network-infra.bicep` to `rg-<project>-<locationShort>-infra`, and the AKS and storage templates to `rg-<project>-<locationShort>`. They find each other's resources by names built from `project` and `locationShort`, so a renamed resource must be changed in every template that uses it.
+- `infraRefs.bicep` and `infraAksNetworkRole.bicep` are modules used by the AKS templates, not deployed on their own.
+- The jump VM is also the network gateway. AKS nodes send all outbound traffic through it, so image pulls fail while it is stopped. It forwards inbound port 443 to `subnet-ingress`. Its iptables and routing setup is the cloud-init text in `network-infra.bicep`.
+- Forwarded traffic keeps the client's public address as its source, which Azure's default security rules drop. It needs an outbound rule in the jump VM's NSG (`network-infra.bicep`) and `loadBalancerSourceRanges` on the Envoy service, which makes AKS open the node NSG.
+- HTTP enters through Envoy Gateway on a fixed address in `subnet-ingress`, set in `iac/k8s/envoy-gateway.yaml`. Apps attach to it with an HTTPRoute. The Azure gateway add-on is off (`azureAlbEnabled`), because its older Gateway API CRDs and its subnet delegation conflict with Envoy.
+- The AKS API server is private. Run kubectl through `az aks command invoke`, or from inside the VNet.

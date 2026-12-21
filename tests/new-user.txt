@@ -1,0 +1,36 @@
+# CertificateSigningRequest is a standard Kubernetes API, and AKS signs these requests with the cluster's own CA.
+mkdir -p ~/csr-test && cd ~/csr-test
+
+openssl req -new -newkey rsa:2048 -nodes \
+  -keyout test.key -out test.csr -subj "/CN=csr-test"
+
+kubectl apply -f - <<EOF
+apiVersion: certificates.k8s.io/v1
+kind: CertificateSigningRequest
+metadata:
+  name: csr-test
+spec:
+  request: $(base64 -w0 < test.csr)
+  signerName: kubernetes.io/kube-apiserver-client
+  expirationSeconds: 3600
+  usages: ["client auth"]
+EOF
+
+kubectl certificate approve csr-test
+kubectl get csr csr-test        # should say Approved,Issued
+kubectl get csr csr-test -o jsonpath='{.status.certificate}' | base64 -d > test.crt
+
+openssl x509 -in test.crt -noout -subject -dates
+
+SERVER=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')
+kubectl config view --raw --minify \
+  -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | base64 -d > ca.crt
+
+K="kubectl --kubeconfig=/dev/null --server=$SERVER --certificate-authority=ca.crt \
+  --client-certificate=test.crt --client-key=test.key"
+
+$K auth whoami        # csr-test
+$K get pods           # Forbidden: login works, no permissions yet
+
+kubectl delete csr csr-test
+cd ~ && rm -r ~/csr-test

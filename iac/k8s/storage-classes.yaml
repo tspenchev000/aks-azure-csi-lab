@@ -1,0 +1,37 @@
+# Template: iac/README.md shows how to fill in the __PLACEHOLDERS__ and apply it.
+# Both classes keep the data when the PVC is deleted.
+
+# ReadWriteOnce, for databases: one Premium SSD per volume.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: azuredisk-db
+provisioner: disk.csi.azure.com
+parameters:
+  skuName: Premium_LRS
+reclaimPolicy: Retain
+# Create the disk only once a pod needs it, where that pod is scheduled.
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true
+---
+# ReadWriteMany, for shared files: one NFS share per volume.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: azurefile-nfs-shared
+provisioner: file.csi.azure.com
+parameters:
+  protocol: nfs
+  # Use the private endpoint from aks-storage.bicep. Without this the driver tries
+  # to add a service endpoint to the VNet's subnets, which it is not allowed to do.
+  networkEndpointType: privateEndpoint
+  skuName: __SKU__
+  resourceGroup: __STORAGE_RG__
+  storageAccount: __SHARED_ACCOUNT__
+reclaimPolicy: Retain
+volumeBindingMode: Immediate
+allowVolumeExpansion: true
+mountOptions:
+  - nconnect=4
+  - noresvport
+  - actimeo=30
