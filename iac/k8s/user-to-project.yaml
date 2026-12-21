@@ -12,7 +12,7 @@ metadata:
   namespace: project-a
 subjects:
 - kind: User
-  name: "user1@zoroto.net"      # exact UPN from step 1
+  name: "user1@zoroto.net"      # exact CN of the user's client certificate, see tests/new-user.txt
   apiGroup: rbac.authorization.k8s.io
 roleRef:
   kind: ClusterRole

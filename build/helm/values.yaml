@@ -33,7 +33,7 @@ storage:
   log:
     claimName: simple-go-log
     storageClassName: azurefile-nfs-shared
-    size: 100Mi 
+    size: 100Gi # minimum size of a premium share
 
 # Adds a busybox container with a shell to every pod, for checking the volumes
 # and the request log. For testing only: set enabled to false in production.

@@ -50,10 +50,14 @@ Try only the storage, on a cluster deployed as in [iac/README.md](iac/README.md)
 
 ## Before you use it
 
-- This is a lab, not a production setup. The jump VM accepts SSH with a password from any address.
-  Restrict the `Allow-SSH` rule in `iac/network-infra.bicep` to your own address.
+- This is a lab, not a production setup. The jump VM accepts SSH with a password, so
+  set `sshSourceAddressPrefix` to your own address when you deploy `iac/network-infra.bicep`.
 - It creates billed Azure resources. Both storage classes use `Retain`, so disks and shares remain,
   and cost money, after their claims are deleted.
 - The host name `goapp.cilium.zoroto.net`, its certificate and the image `zorotonet/simple-web-go`
   belong to this lab. Replace them in `build/helm/values.yaml`, `build/publish.ps1` and the commands
   in `iac/`.
+
+## License
+
+[MIT](LICENSE)

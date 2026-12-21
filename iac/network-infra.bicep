@@ -9,6 +9,9 @@ param adminUsername string = 'ansible'
 @secure()
 param adminPassword string
 
+@description('Public address or CIDR range allowed to reach the jump VM over SSH, e.g. 203.0.113.7. No default, because the VM accepts password logins.')
+param sshSourceAddressPrefix string
+
 @description('Private IP assigned to the jump VM inside-facing NIC. Example: 10.207.0.60')
 param jumpVmInternalIp string
 
@@ -288,7 +291,7 @@ resource nsgJump 'Microsoft.Network/networkSecurityGroups@2023-11-01' = {
           protocol: 'Tcp'
           sourcePortRange: '*'
           destinationPortRange: '22'
-          sourceAddressPrefix: '*'
+          sourceAddressPrefix: sshSourceAddressPrefix
           destinationAddressPrefix: '*'
         }
       }
@@ -301,19 +304,6 @@ resource nsgJump 'Microsoft.Network/networkSecurityGroups@2023-11-01' = {
           protocol: 'Tcp'
           sourcePortRange: '*'
           destinationPortRange: '443'
-          sourceAddressPrefix: '*'
-          destinationAddressPrefix: '*'
-        }
-      }
-      {
-        name: 'Allow-HTTP-80'
-        properties: {
-          priority: 1002
-          direction: 'Inbound'
-          access: 'Allow'
-          protocol: 'Tcp'
-          sourcePortRange: '*'
-          destinationPortRange: '80'
           sourceAddressPrefix: '*'
           destinationAddressPrefix: '*'
         }

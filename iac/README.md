@@ -34,13 +34,14 @@ The network deployment prompts for `adminPassword`, the jump VM password.
 AKS_LOCATION=italynorth
 AKS_LOCATION_SHORT=itno
 PROJECT=akscsi
+SSH_SOURCE="<your public IP>"   # the only address that may SSH to the jump VM
 INFRA_RG="rg-$PROJECT-$AKS_LOCATION_SHORT-infra"
 AKS_RG="rg-$PROJECT-$AKS_LOCATION_SHORT"
 AKS_NAME="aks-$PROJECT-$AKS_LOCATION_SHORT"
 
 az group create --name $INFRA_RG --location $AKS_LOCATION
 az group create --name $AKS_RG --location $AKS_LOCATION
-az deployment group create --resource-group $INFRA_RG --template-file iac/network-infra.bicep --parameters project=$PROJECT location=$AKS_LOCATION locationShort=$AKS_LOCATION_SHORT cidr="10.237.0.0/20" jumpVmInternalIp="10.237.0.60"
+az deployment group create --resource-group $INFRA_RG --template-file iac/network-infra.bicep --parameters project=$PROJECT location=$AKS_LOCATION locationShort=$AKS_LOCATION_SHORT cidr="10.237.0.0/20" jumpVmInternalIp="10.237.0.60" sshSourceAddressPrefix="$SSH_SOURCE"
 az deployment group create --resource-group "$AKS_RG" --name aks --template-file iac/aks-alb-managed.bicep --parameters project="$PROJECT" location="$AKS_LOCATION" locationShort="$AKS_LOCATION_SHORT"
 az deployment group create --resource-group "$AKS_RG" --name alb-managed-rbac --template-file iac/alb-managed-rbac.bicep --parameters project="$PROJECT" location="$AKS_LOCATION" locationShort="$AKS_LOCATION_SHORT"
 az deployment group create --resource-group "$AKS_RG" --name aks-storage --template-file iac/aks-storage.bicep --parameters project="$PROJECT" location="$AKS_LOCATION" locationShort="$AKS_LOCATION_SHORT"

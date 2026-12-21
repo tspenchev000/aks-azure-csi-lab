@@ -23,6 +23,7 @@ az account set --subscription "$SUBSCRIPTION_ID"
 AKS_LOCATION=italynorth
 AKS_LOCATION_SHORT=itno
 PROJECT=akscsi
+SSH_SOURCE="<your public IP>"   # the only address that may SSH to the jump VM
 INFRA_RG="rg-$PROJECT-$AKS_LOCATION_SHORT-infra"
 AKS_RG="rg-$PROJECT-$AKS_LOCATION_SHORT"
 AKS_NAME="aks-$PROJECT-$AKS_LOCATION_SHORT"
@@ -48,7 +49,7 @@ Prompts for `adminPassword`, the password of the jump VM user `ansible`.
 
 ```bash
 az group create --name "$INFRA_RG" --location "$AKS_LOCATION"
-az deployment group create --resource-group "$INFRA_RG" --template-file iac/network-infra.bicep --parameters project="$PROJECT" location="$AKS_LOCATION" locationShort="$AKS_LOCATION_SHORT" cidr="10.237.0.0/20" jumpVmInternalIp="10.237.0.60"
+az deployment group create --resource-group "$INFRA_RG" --template-file iac/network-infra.bicep --parameters project="$PROJECT" location="$AKS_LOCATION" locationShort="$AKS_LOCATION_SHORT" cidr="10.237.0.0/20" jumpVmInternalIp="10.237.0.60" sshSourceAddressPrefix="$SSH_SOURCE"
 
 JUMP_IP=$(az network public-ip show -g "$INFRA_RG" -n "pip-jump-$PROJECT-$AKS_LOCATION_SHORT" --query ipAddress -o tsv | tr -d '\r')
 echo "$JUMP_IP"
