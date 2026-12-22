@@ -35,7 +35,7 @@ type server struct {
 	mu    sync.Mutex
 	notes []note // newest first
 
-	stress *stressWriter // nil unless STRESS_LOG is set
+	stress *stressWriter // nil unless STRESS_DIR is set
 }
 
 // page is the data passed to every template.

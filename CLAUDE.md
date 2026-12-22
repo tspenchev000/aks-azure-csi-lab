@@ -57,14 +57,15 @@ build/publish.ps1                             # PowerShell: build and push the n
 - Each page is `templates/layout.html` plus a template that defines `content`. `templates/` and `static/` are embedded at build time, so restart the server to see changes to them.
 - To add a page: create its template, add its name to the list in `newServer`, add a route in `routes`, and add a nav link in `layout.html`.
 - Static files are routed individually, so a new one needs its own route.
-- `stress.go` serves `GET /stress`, which appends 1000 numbered lines to the file named by `STRESS_LOG` in the background, one run at a time per pod. It tests concurrent appends to one file on the NFS share; the root `README.md` has the steps. If `STRESS_LOG` is unset, `/stress` is a 404.
+- `stress.go` serves `GET /stress`, which appends numbered lines to `stress-<pod name>.log` in the directory named by `STRESS_DIR`, in the background, one run at a time per pod. `count`, `min` and `max` in the query string set the number of lines and the delay between them. If `STRESS_DIR` is unset, `/stress` is a 404. The root `README.md` has the test steps.
+- Every pod writes only its own files on the NFS share. Appends from pods on different nodes to one file overwrite each other, because each node caches the file and its size: a test with one shared `stress.log` lost most lines. Merge per-pod files when reading (`sort -m`).
 - `requestlog.go` appends every requested URL except the probes to the file named by the `REQUEST_LOG` environment variable, which the Helm chart sets. If it is unset, nothing is logged.
 
 ## Deployment
 
 - `publish.ps1` only updates `build/VERSION`. To deploy the new image, also set `image.tag` in `build/helm/values.yaml` and `appVersion` in `Chart.yaml`.
 - goapp runs as a StatefulSet, because each pod needs its own ReadWriteOnce disk at `/data`. All pods share one ReadWriteMany volume at `/log`. goapp does not use `/data` yet.
-- The chart runs two replicas for the stress test, and a `log-shell` Deployment (busybox) that mounts only `/log`, for reading the stress file (`logShell` in `values.yaml`).
+- The chart runs two replicas for the stress test, and a `log-shell` Deployment (busybox) that mounts only `/log`, for reading the stress files (`logShell` in `values.yaml`).
 - The container runs as non-root user 65532 (distroless, no shell). The chart's `fsGroup` must match it. For a shell, the chart adds a busybox `shell` container with the same user and mounts (`shell.enabled`).
 - The storage class names in `build/helm/values.yaml` must match `iac/k8s/storage-classes.yaml`. That file has placeholders and cannot be applied as is; see `iac/README.md`.
 

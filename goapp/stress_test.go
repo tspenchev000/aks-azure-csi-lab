@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -11,9 +12,9 @@ import (
 	"time"
 )
 
-func testStress(path, host string, delay time.Duration) *server {
+func testStress(dir, host string) *server {
 	s := newServer()
-	s.stress = &stressWriter{path: path, host: host, count: 5, minDelay: delay, maxDelay: delay}
+	s.stress = &stressWriter{path: filepath.Join(dir, "stress-"+host+".log"), host: host}
 	return s
 }
 
@@ -23,43 +24,85 @@ func TestStressDisabled(t *testing.T) {
 	}
 }
 
-// Two replicas write to the same file, and every line arrives once.
+// Two replicas write to their own files, and every line arrives once.
 func TestStressTwoWriters(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "stress.log")
-	a, b := testStress(path, "pod-0", time.Millisecond), testStress(path, "pod-1", time.Millisecond)
+	dir := t.TempDir()
+	a, b := testStress(dir, "pod-0"), testStress(dir, "pod-1")
 	for _, s := range []*server{a, b} {
-		if w := get(s.routes(), "/stress"); w.Code != http.StatusAccepted {
-			t.Fatalf("code = %d, want %d", w.Code, http.StatusAccepted)
+		if w := get(s.routes(), "/stress?count=12&min=0&max=1ms"); w.Code != http.StatusAccepted {
+			t.Fatalf("code = %d, want %d: %s", w.Code, http.StatusAccepted, w.Body)
 		}
 	}
 	a.stress.wg.Wait()
 	b.stress.wg.Wait()
 
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
-	if len(lines) != 10 {
-		t.Fatalf("got %d lines, want 10:\n%s", len(lines), data)
-	}
 	for _, host := range []string{"pod-0", "pod-1"} {
-		for i := 1; i <= 5; i++ {
-			re := regexp.MustCompile(fmt.Sprintf(`(?m)^\S+ %s run=\d{8}T\d{6} seq=%04d/5$`, host, i))
-			if !re.Match(data) {
-				t.Errorf("missing line %d of %s", i, host)
+		data, err := os.ReadFile(filepath.Join(dir, "stress-"+host+".log"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+		if len(lines) != 12 {
+			t.Fatalf("%s: got %d lines, want 12:\n%s", host, len(lines), data)
+		}
+		for i, line := range lines {
+			re := regexp.MustCompile(fmt.Sprintf(`^\S+ %s run=\d{8}T\d{6} seq=%02d/12$`, host, i+1))
+			if !re.MatchString(line) {
+				t.Errorf("%s line %d = %q", host, i+1, line)
 			}
 		}
 	}
 }
 
 func TestStressAlreadyRunning(t *testing.T) {
-	s := testStress(filepath.Join(t.TempDir(), "stress.log"), "pod-0", 20*time.Millisecond)
+	s := testStress(t.TempDir(), "pod-0")
 	h := s.routes()
-	get(h, "/stress")
+	get(h, "/stress?count=3&min=20ms")
 	defer s.stress.wg.Wait()
 	w := get(h, "/stress")
-	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "still running") {
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "still running, 0 of 3") {
 		t.Errorf("code = %d, body = %q", w.Code, w.Body.String())
+	}
+}
+
+func TestStressSettings(t *testing.T) {
+	tests := []struct {
+		query    string
+		ok       bool
+		count    int
+		min, max time.Duration
+	}{
+		{"", true, 1000, 500 * time.Millisecond, time.Second},
+		{"count=50000&min=0&max=5ms", true, 50000, 0, 5 * time.Millisecond},
+		{"min=10ms", true, 1000, 10 * time.Millisecond, 10 * time.Millisecond},
+		{"min=2s", true, 1000, 2 * time.Second, 2 * time.Second},
+		{"max=5ms", true, 1000, 5 * time.Millisecond, 5 * time.Millisecond},
+		{"count=0", false, 0, 0, 0},
+		{"count=x", false, 0, 0, 0},
+		{"min=10", false, 0, 0, 0},
+		{"min=-1ms", false, 0, 0, 0},
+		{"max=2m", false, 0, 0, 0},
+		{"min=20ms&max=10ms", false, 0, 0, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.query, func(t *testing.T) {
+			run, err := parseStressRun(httptest.NewRequest("GET", "/stress?"+tt.query, nil))
+			if (err == nil) != tt.ok {
+				t.Fatalf("err = %v, want ok = %v", err, tt.ok)
+			}
+			if tt.ok && (run.count != tt.count || run.minDelay != tt.min || run.maxDelay != tt.max) {
+				t.Errorf("got %d %v %v, want %d %v %v", run.count, run.minDelay, run.maxDelay, tt.count, tt.min, tt.max)
+			}
+		})
+	}
+}
+
+func TestStressBadSettings(t *testing.T) {
+	s := testStress(t.TempDir(), "pod-0")
+	if w := get(s.routes(), "/stress?count=0"); w.Code != http.StatusBadRequest {
+		t.Errorf("code = %d, want %d", w.Code, http.StatusBadRequest)
+	}
+	if s.stress.running {
+		t.Error("a run was started")
 	}
 }

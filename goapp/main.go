@@ -19,8 +19,8 @@ func main() {
 
 	s := newServer()
 	// Set by the Helm chart. Without it, /stress is not found.
-	if path := os.Getenv("STRESS_LOG"); path != "" {
-		s.stress = newStressWriter(path)
+	if dir := os.Getenv("STRESS_DIR"); dir != "" {
+		s.stress = newStressWriter(dir)
 	}
 	handler := s.routes()
 	// Set by the Helm chart. Without it, requests are not logged.

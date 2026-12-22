@@ -42,12 +42,7 @@ shell:
   enabled: true
   image: busybox:1.37
 
-# GET /stress on a goapp pod appends 1000 lines to this file in /log. All
-# replicas write to the same file.
-stress:
-  fileName: stress.log
-
-# A separate pod with only the /log share, for reading the stress file:
+# A separate pod with only the /log share, for reading the stress files:
 #   kubectl exec -it -n <namespace> deploy/<deployment name>-log-shell -- sh
 # busybox has grep, wc, sort, uniq and awk. nicolaka/netshoot adds bash and network tools.
 logShell:

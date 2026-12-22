@@ -50,40 +50,56 @@ Try only the storage, on a cluster deployed as in [iac/README.md](iac/README.md)
 
 ## Shared log test
 
-Tests whether two pods appending to the same file on the NFS share lose or mix up lines. NFS does
-not promise that appends from different clients are atomic, so this is the test.
+Tests writing logs from several pods to the NFS share without losing lines.
 
-`GET /stress` on a goapp pod starts writing 1000 numbered lines to `/log/stress.log`, one every
-500 to 1000 ms, which takes about 12 minutes. A second call during a run only reports progress.
-The chart runs two goapp replicas and a separate `log-shell` pod that mounts only the share.
+The first version had both pods append to one `stress.log`, and most lines were lost: each node
+caches the file and its size, so pods on different nodes wrote at the same positions and
+overwrote each other. Now every pod writes only its own file, and the files are merged when
+read. A file with a single writer loses nothing, however fast it is written.
+
+`GET /stress` on a goapp pod writes numbered lines to `/log/stress-<pod name>.log` in the
+background. By default it writes 1000 lines, one every 500 to 1000 ms. The query string changes that:
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `count` | `1000` | number of lines, at most 1000000 |
+| `min`, `max` | `500ms`, `1s` | random delay between lines, at most `1m`. Give only one for a fixed delay; `min=0` writes as fast as possible |
+
+A pod runs one batch at a time. Calling `/stress` during a run reports its progress; after the run
+ends, a call starts a new one. The chart runs two goapp replicas and a separate `log-shell` pod
+that mounts only the share.
 
 Call each replica directly, from its own `shell` container, because the Service would send both
 requests to a random pod:
 
 ```bash
 NS=simple-go
-kubectl exec -n $NS deploy/simple-go-depl-log-shell -- rm -f /log/stress.log   # start clean
+kubectl exec -n $NS deploy/simple-go-depl-log-shell -- sh -c 'rm -f /log/stress*.log'   # start clean
 for p in simple-go-depl-0 simple-go-depl-1; do
-  kubectl exec -n $NS $p -c shell -- wget -qO- http://localhost:8080/stress
+  kubectl exec -n $NS $p -c shell -- wget -qO- "http://localhost:8080/stress?count=100000&min=0&max=5ms"
 done
 ```
 
-Both runs are finished when each pod has logged "done". Do not call `/stress` to check: after a
-run ends, a new call starts another one.
+A run is finished when its pod logs "done":
 
 ```bash
 kubectl logs -n $NS simple-go-depl-0 -c goapp | grep stress   # the same for simple-go-depl-1
 ```
 
-Then check the file:
+Then check the files. Each line of the `awk` output should show the full count and 0 errors:
 
 ```bash
 kubectl exec -it -n $NS deploy/simple-go-depl-log-shell -- sh
-wc -l stress.log                                              # 2000
-cut -d' ' -f2,3 stress.log | sort | uniq -c                   # 1000 for each pod
-grep -vcE '^[^ ]+ [^ ]+ run=[0-9T]+ seq=[0-9]{4}/1000$' stress.log   # damaged lines: 0
-cut -d' ' -f2- stress.log | sort | uniq -d | wc -l            # duplicates: 0
+for f in stress-*.log; do
+  awk -v f="$f" '{ split($4, s, "[=/]"); if (s[2] + 0 != NR) bad++ }
+    END { print f ": " NR " lines, " bad + 0 " errors" }' "$f"
+done
+sort -m stress-*.log > /tmp/all.log    # all pods in one log, in time order
+wc -l /tmp/all.log
 ```
+
+An error is a line that is missing, duplicated or out of order. The merged log is in time order to
+within the accuracy of the node clocks.
 
 ## Before you use it
 
