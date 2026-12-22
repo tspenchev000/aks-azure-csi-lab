@@ -109,7 +109,8 @@ each container's output in files on its node, which `kubectl logs` reads. The no
 the newest part and deletes the files with the pod, so a log agent sends the lines on to a
 central store. Here that is Container insights: its agent, `ama-logs`, runs on every node and
 sends what the pods in `simple-go` and `envoy-gateway-system` write to a Log Analytics workspace.
-There all pods' lines are in one table, `ContainerLogV2`, kept for 30 days.
+There all pods' lines are in one table, `ContainerLogV2`, kept for 30 days. The filter is not
+exact: the short-lived pods of `az aks command invoke` (namespace `aks-command`) also show up.
 
 ```
 goapp stdout --> node log files --> ama-logs agent --> jump VM --> Log Analytics (ContainerLogV2)
@@ -134,26 +135,30 @@ done
 kubectl logs -n $NS simple-go-depl-0 -c goapp | grep -c '"msg":"stress"'   # what the node still has
 ```
 
-Lines take a few minutes to arrive in Log Analytics. The workspace stops taking data for the
+Lines usually arrive in Log Analytics within 10 seconds; when the agent starts, it also sends
+older lines still on the nodes, which takes a few minutes. The workspace stops taking data for the
 rest of the day after 1 GB (`dailyQuotaGb` in `aks-monitoring.bicep`), so missing lines after a
 very large run can mean that limit rather than a lost line.
 
 ### Review
 
 In the Azure portal open the workspace `log-akscsi-itno`, or the AKS cluster, and choose
-**Logs**. Or from a shell signed in with `az login`, where the query command needs the
-`log-analytics` extension, which `az` offers to install:
+**Logs**. Or from a shell signed in with `az login`, through the query API, which needs no
+`az` extension:
 
 ```bash
 WS=$(az deployment group show -g rg-akscsi-itno -n aks-monitoring --query properties.outputs.workspaceCustomerId.value -o tsv | tr -d '\r')
-az monitor log-analytics query -w "$WS" -o table --analytics-query 'ContainerLogV2 | where TimeGenerated > ago(1h) | take 10'
+kql() { az rest --method get --resource https://api.loganalytics.io \
+  --url "https://api.loganalytics.io/v1/workspaces/$WS/query" \
+  --uri-parameters query="$1" --query 'tables[0].rows' -o tsv; }
+kql 'ContainerLogV2 | where TimeGenerated > ago(1h) | summarize count() by PodNamespace, ContainerName'
 ```
 
 The portal does not show live logs for this cluster, because its API server is private.
 
 ### Queries
 
-Did every stress line arrive? One row per run and pod; `missing` and `duplicates` should be 0:
+Did every stress line arrive? One row per run and pod; `lost` and `duplicates` should be 0:
 
 ```kusto
 ContainerLogV2
@@ -162,7 +167,7 @@ ContainerLogV2
 | where tostring(m.msg) == "stress"
 | summarize copies = count() by run = tostring(m.run), pod = tostring(m.pod), seq = toint(m.seq), expected = toint(m["count"])
 | summarize received = count(), duplicates = countif(copies > 1), expected = max(expected) by run, pod
-| extend missing = expected - received
+| extend lost = expected - received
 | order by run desc, pod asc
 ```
 
@@ -212,12 +217,21 @@ ContainerLogV2
 | project TimeGenerated, LogMessage
 ```
 
-Pod restarts and failed scheduling:
+Warnings from Kubernetes, such as crash loops and failed scheduling. Container insights collects
+only Warning events, not Normal ones such as pod starts:
 
 ```kusto
 KubeEvents
-| where TimeGenerated > ago(1d) and Namespace == "simple-go" and Reason in ("BackOff", "FailedScheduling", "Killing")
+| where TimeGenerated > ago(1d) and Namespace == "simple-go"
 | project TimeGenerated, Name, Reason, Message
+```
+
+Pod restarts, from the pod list that the agent sends every minute:
+
+```kusto
+KubePodInventory
+| where TimeGenerated > ago(1h) and Namespace == "simple-go"
+| summarize restarts = max(PodRestartCount) by Name, Computer
 ```
 
 ## Before you use it

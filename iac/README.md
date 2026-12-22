@@ -63,8 +63,11 @@ both again; the node count and other settings stay as they are.
 ```bash
 az deployment group create --resource-group "$AKS_RG" --name aks-monitoring --template-file iac/aks-monitoring.bicep --parameters project="$PROJECT" location="$AKS_LOCATION" locationShort="$AKS_LOCATION_SHORT"
 az deployment group create --resource-group "$AKS_RG" --name aks --template-file iac/aks-alb-managed.bicep --parameters project="$PROJECT" location="$AKS_LOCATION" locationShort="$AKS_LOCATION_SHORT"
-az aks command invoke -g "$AKS_RG" -n "$AKS_NAME" --command "kubectl get ds,deploy -n kube-system | grep ama-logs"
+az aks command invoke -g "$AKS_RG" -n "$AKS_NAME" --command "kubectl get pod -n kube-system | grep ama-logs"
 ```
+
+AKS installs the agent a few minutes after the deployment ends: one `ama-logs` pod per node and
+one `ama-logs-rs`, all Running.
 
 To deploy the cluster without log collection, pass `monitoringEnabled=false`. Change the collected
 namespaces with `namespaces` in `aks-monitoring.bicep`.
