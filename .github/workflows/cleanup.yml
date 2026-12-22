@@ -1,0 +1,42 @@
+# Deletes old goapp image versions from Docker Hub, keeping the newest ones and
+# the version the Helm chart deploys. Runs after every publish, or by hand from
+# the Actions tab, where it defaults to a dry run.
+name: cleanup images
+
+on:
+  workflow_dispatch:
+    inputs:
+      keep:
+        description: Newest versions to keep
+        default: "8"
+      dry_run:
+        description: Only list what would be deleted
+        type: boolean
+        default: true
+  workflow_call:
+    inputs:
+      keep:
+        type: string
+        default: "8"
+      dry_run:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Delete old tags
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          KEEP: ${{ inputs.keep }}
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: |
+          deployed=$(sed -n 's/^  tag: "\(.*\)"$/\1/p' build/helm/values.yaml)
+          python3 build/cleanup-tags.py zorotonet/simple-web-go --keep "$KEEP" --protect "$deployed" $DRY_RUN

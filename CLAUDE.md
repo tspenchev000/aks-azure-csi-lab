@@ -50,6 +50,7 @@ helm lint build/helm
 helm template test build/helm                 # render the manifests
 az bicep build --file iac/<name>.bicep --stdout   # validate a template
 build/publish.ps1                             # PowerShell: build and push the next 0.1.x image to Docker Hub
+python3 build/cleanup-tags.py zorotonet/simple-web-go --dry-run   # list the old image tags the cleanup would delete
 ```
 
 ## goapp
@@ -65,6 +66,7 @@ build/publish.ps1                             # PowerShell: build and push the n
 
 ## Deployment
 
+- GitHub Actions (`.github/workflows/`): `ci.yml` runs the commands above on every push and pull request. Pushing a tag `v<version>` runs `publish.yml`, which needs that version in `build/VERSION`, `image.tag` and `appVersion` first, pushes the image and then runs `cleanup.yml`. The cleanup keeps the newest 8 version tags and the deployed one. Docker Hub secrets live in the GitHub environment `release`. Actions are pinned to commit SHAs, with the version in a comment. CI checks out LF line endings, so `gofmt -l` works there as is.
 - `publish.ps1` only updates `build/VERSION`. To deploy the new image, also set `image.tag` in `build/helm/values.yaml` and `appVersion` in `Chart.yaml`.
 - goapp runs as a StatefulSet, because each pod needs its own ReadWriteOnce disk at `/data`. All pods share one ReadWriteMany volume at `/log`. goapp does not use `/data` yet.
 - The chart runs two replicas for the stress test, and a `log-shell` Deployment (busybox) that mounts only `/log`, for reading the stress files (`logShell` in `values.yaml`).

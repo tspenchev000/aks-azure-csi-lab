@@ -32,7 +32,8 @@ AKS nodes --all outbound traffic--> jump VM --> Internet
 | `iac/greenfield.md` | Delete everything and deploy it again, step by step |
 | `iac/aks-monitoring.bicep` | Log Analytics workspace and the rule that collects container logs |
 | `iac/k8s/` | Storage classes, a storage test pod, the Envoy Gateway setup, and a namespace with edit access for one user |
-| `build/` | Dockerfile, image publish script and Helm chart for goapp |
+| `build/` | Dockerfile, image publish and cleanup scripts, and Helm chart for goapp |
+| `.github/workflows/` | GitHub Actions: checks, image publishing and old image cleanup |
 | `goapp/` | The Go web server, standard library only |
 | `tests/new-user.txt` | Manual test: sign in to the cluster with a client certificate from the Kubernetes CSR API |
 
@@ -235,6 +236,40 @@ Pod restarts, from the pod list that the agent sends every minute:
 KubePodInventory
 | where TimeGenerated > ago(1h) and Namespace == "simple-go"
 | summarize restarts = max(PodRestartCount) by Name, Computer
+```
+
+## GitHub Actions
+
+| Workflow | Runs on | What it does |
+|---|---|---|
+| `checks` (`ci.yml`) | every push to `main` and every pull request | `go vet`, `gofmt` and `go test`; `helm lint` and `helm template`; `az bicep build` for every template; a `docker build` without pushing. Needs no secrets |
+| `publish image` (`publish.yml`) | a pushed tag `v*.*.*` | runs the checks, makes sure the version is the same in the tag, `build/VERSION`, `image.tag` in `values.yaml` and `appVersion` in `Chart.yaml`, and is not on Docker Hub yet, then pushes `zorotonet/simple-web-go:<version>` and `:latest`, then runs the cleanup |
+| `cleanup images` (`cleanup.yml`) | after each publish, or by hand from the Actions tab | deletes old version tags from Docker Hub, keeping the newest 8 and the version that `values.yaml` deploys. `latest` is never deleted. A run by hand is a dry run unless you clear the option |
+
+To release a new image:
+
+```bash
+# set the version in build/VERSION, build/helm/values.yaml (image.tag) and build/helm/Chart.yaml (appVersion)
+git commit -am "Deploy goapp image 0.1.7" && git push
+git tag v0.1.7 && git push origin v0.1.7
+```
+
+Then deploy it with `helm upgrade` on the jump VM. `build/publish.ps1` still publishes from a PC.
+
+One-time setup, in the repository's **Settings**:
+
+1. In Docker Hub, **Account settings → Personal access tokens**, create a token with the
+   **Read, Write, Delete** permission. Delete is needed for the cleanup.
+2. **Environments → New environment** named `release`. Optionally add yourself as a required
+   reviewer, so every publish and cleanup waits for your approval.
+3. In that environment, add the secrets `DOCKERHUB_USERNAME` (`zorotonet`) and `DOCKERHUB_TOKEN`.
+
+Secrets are encrypted, are masked in logs, and are not given to workflows started by pull requests
+from forks. Docker Hub has no setting that keeps only the newest tags, so `build/cleanup-tags.py`
+deletes them through the API. Check it without deleting anything:
+
+```bash
+python3 build/cleanup-tags.py zorotonet/simple-web-go --keep 8 --dry-run
 ```
 
 ## Before you use it
