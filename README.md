@@ -142,9 +142,12 @@ very large run can mean that limit rather than a lost line.
 
 ### Review
 
-In the Azure portal open the workspace `log-akscsi-itno`, or the AKS cluster, and choose
-**Logs**. Or from a shell signed in with `az login`, through the query API, which needs no
-`az` extension:
+In the Azure portal open the workspace `log-akscsi-itno`, or the AKS cluster, choose **Logs**,
+switch the editor to **KQL mode**, and paste one of the queries below as it is.
+
+Or from a Bash shell signed in with `az login`, through the query API, which needs no `az`
+extension. `kql` is a shell function defined here, not part of the query language, so don't
+paste the `kql '...'` line into the portal; there, paste only the text between the quotes:
 
 ```bash
 WS=$(az deployment group show -g rg-akscsi-itno -n aks-monitoring --query properties.outputs.workspaceCustomerId.value -o tsv | tr -d '\r')
