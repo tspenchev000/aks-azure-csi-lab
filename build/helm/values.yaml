@@ -13,7 +13,7 @@ deployment:
 
 image:
   repository: zorotonet/simple-web-go
-  tag: "0.1.6"
+  tag: "0.1.7"
   pullPolicy: IfNotPresent
 
 # Port the app listens on, set by CMD in build/Dockerfile.

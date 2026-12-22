@@ -3,4 +3,4 @@ name: simple-go
 description: Deploys the goapp web server
 type: application
 version: 0.5.0
-appVersion: "0.1.6"
+appVersion: "0.1.7"
