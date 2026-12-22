@@ -8,13 +8,17 @@ Run the Azure steps in Bash (Git Bash on Windows) from the repository root, sign
 
 ## 0. Before deleting
 
-Everything in the two resource groups is lost, including the goapp disks, the NFS share and
-the request log. Keep elsewhere what you need:
+Everything in the two resource groups is lost, including the goapp disks, the NFS share, the
+request log and the stress files. Keep elsewhere what you need:
 
 - the certificate for `*.cilium.zoroto.net` (`fullchain.pem`, `privkey.pem`)
 - anything else in the jump VM's home directory
 
 The jump VM's public IP changes, so DNS needs updating afterwards (step 4).
+
+The Log Analytics workspace is not deleted at once: Azure keeps a deleted workspace for 14 days.
+Step 3 creates one with the same name in the same group and region, which brings the old one
+back, with the logs it still holds, so old stress runs can show up in the queries.
 
 ```bash
 SUBSCRIPTION_ID="<your subscription id>"
@@ -23,7 +27,7 @@ az account set --subscription "$SUBSCRIPTION_ID"
 AKS_LOCATION=italynorth
 AKS_LOCATION_SHORT=itno
 PROJECT=akscsi
-SSH_SOURCE="<your public IP>"   # the only address that may SSH to the jump VM
+SSH_SOURCE="<your public IP>"   # the only address that may SSH to the jump VM, for example from: curl -s https://api.ipify.org
 INFRA_RG="rg-$PROJECT-$AKS_LOCATION_SHORT-infra"
 AKS_RG="rg-$PROJECT-$AKS_LOCATION_SHORT"
 AKS_NAME="aks-$PROJECT-$AKS_LOCATION_SHORT"
@@ -146,7 +150,8 @@ helm install simple-app build/helm -n simple-go --create-namespace
 kubectl get pod,pvc,httproute -n simple-go
 ```
 
-The pod is Running and both PVCs are Bound after a few minutes.
+After a few minutes the two goapp pods (`simple-go-depl-0` and `-1`) and the `log-shell` pod
+are Running, and the three PVCs (one disk per goapp pod and the shared NFS volume) are Bound.
 
 ## 9. Test
 
@@ -166,3 +171,15 @@ curl https://goapp.cilium.zoroto.net/                                           
 
 Both return the goapp home page. Then delete the certificate files from the jump VM's home
 directory, if you keep a copy elsewhere.
+
+## 10. Container logs
+
+AKS installs the log agent a few minutes after the AKS deployment ends. On the jump VM:
+
+```bash
+kubectl get pod -n kube-system | grep ama-logs   # one ama-logs per node and one ama-logs-rs, Running
+```
+
+Then run the test under "Logs in Azure Monitor" in the root `README.md`: `/stress-stdout` on
+both pods, and the query "Did every stress line arrive?". The first lines appear in the
+workspace a few minutes after the agent starts; later lines in about 10 seconds.
