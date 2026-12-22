@@ -45,6 +45,9 @@ spec:
             # <node name>-<container name>.log
             - name: REQUEST_LOG
               value: /log/$(NODE_NAME)-goapp.log
+            # One file for every replica, written by GET /stress.
+            - name: STRESS_LOG
+              value: /log/{{ .Values.stress.fileName }}
           volumeMounts:
             - name: data
               mountPath: /data

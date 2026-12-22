@@ -8,7 +8,8 @@ namespace:
 
 deployment:
   name: simple-go-depl
-  replicas: 1
+  # Two replicas, so that /stress tests two writers on the shared /log.
+  replicas: 2
 
 image:
   repository: zorotonet/simple-web-go
@@ -38,6 +39,18 @@ storage:
 # Adds a busybox container with a shell to every pod, for checking the volumes
 # and the request log. For testing only: set enabled to false in production.
 shell:
+  enabled: true
+  image: busybox:1.37
+
+# GET /stress on a goapp pod appends 1000 lines to this file in /log. All
+# replicas write to the same file.
+stress:
+  fileName: stress.log
+
+# A separate pod with only the /log share, for reading the stress file:
+#   kubectl exec -it -n <namespace> deploy/<deployment name>-log-shell -- sh
+# busybox has grep, wc, sort, uniq and awk. nicolaka/netshoot adds bash and network tools.
+logShell:
   enabled: true
   image: busybox:1.37
 

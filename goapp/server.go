@@ -34,6 +34,8 @@ type server struct {
 
 	mu    sync.Mutex
 	notes []note // newest first
+
+	stress *stressWriter // nil unless STRESS_LOG is set
 }
 
 // page is the data passed to every template.
@@ -73,6 +75,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /notes", s.listNotes)
 	mux.HandleFunc("POST /notes", s.addNote)
 	mux.HandleFunc("GET /status", s.status)
+	mux.HandleFunc("GET /stress", s.handleStress)
 	mux.HandleFunc("GET /livez", healthy)
 	mux.HandleFunc("GET /readyz", healthy)
 	mux.Handle("GET /static/style.css", http.FileServerFS(files))

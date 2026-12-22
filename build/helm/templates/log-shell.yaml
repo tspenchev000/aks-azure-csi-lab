@@ -1,0 +1,52 @@
+{{- if .Values.logShell.enabled }}
+# A pod with only the shared /log volume, for reading the stress file. Runs as
+# the goapp user, so it sees the same file permissions.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Values.deployment.name }}-log-shell
+  namespace: {{ .Values.namespace.name }}
+  labels:
+    app.kubernetes.io/name: {{ .Chart.Name }}-log-shell
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ .Chart.Name }}-log-shell
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ .Chart.Name }}-log-shell
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      securityContext:
+        runAsUser: 65532
+        runAsGroup: 65532
+        runAsNonRoot: true
+        fsGroup: 65532
+        fsGroupChangePolicy: OnRootMismatch
+      containers:
+        - name: shell
+          image: {{ .Values.logShell.image | quote }}
+          imagePullPolicy: IfNotPresent
+          # Sleeps until the pod stops. The trap ends it at once on SIGTERM.
+          command: ["sh", "-c", "trap 'exit 0' TERM; while true; do sleep 3600 & wait $!; done"]
+          securityContext:
+            allowPrivilegeEscalation: false
+          workingDir: /log
+          volumeMounts:
+            - name: log
+              mountPath: /log
+          resources:
+            requests:
+              cpu: 5m
+              memory: 8Mi
+            limits:
+              memory: 64Mi
+      volumes:
+        - name: log
+          persistentVolumeClaim:
+            claimName: {{ .Values.storage.log.claimName }}
+{{- end }}

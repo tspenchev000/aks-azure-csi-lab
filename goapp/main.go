@@ -17,7 +17,12 @@ func main() {
 	addr := flag.String("addr", "localhost:8080", "address to listen on")
 	flag.Parse()
 
-	handler := newServer().routes()
+	s := newServer()
+	// Set by the Helm chart. Without it, /stress is not found.
+	if path := os.Getenv("STRESS_LOG"); path != "" {
+		s.stress = newStressWriter(path)
+	}
+	handler := s.routes()
 	// Set by the Helm chart. Without it, requests are not logged.
 	if path := os.Getenv("REQUEST_LOG"); path != "" {
 		f, err := openRequestLog(path)

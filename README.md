@@ -48,6 +48,43 @@ Try only the storage, on a cluster deployed as in [iac/README.md](iac/README.md)
 `iac/k8s/storage-classes.yaml` and then `iac/k8s/example-storage.yaml`, as described under
 "Attach the storage to AKS".
 
+## Shared log test
+
+Tests whether two pods appending to the same file on the NFS share lose or mix up lines. NFS does
+not promise that appends from different clients are atomic, so this is the test.
+
+`GET /stress` on a goapp pod starts writing 1000 numbered lines to `/log/stress.log`, one every
+500 to 1000 ms, which takes about 12 minutes. A second call during a run only reports progress.
+The chart runs two goapp replicas and a separate `log-shell` pod that mounts only the share.
+
+Call each replica directly, from its own `shell` container, because the Service would send both
+requests to a random pod:
+
+```bash
+NS=simple-go
+kubectl exec -n $NS deploy/simple-go-depl-log-shell -- rm -f /log/stress.log   # start clean
+for p in simple-go-depl-0 simple-go-depl-1; do
+  kubectl exec -n $NS $p -c shell -- wget -qO- http://localhost:8080/stress
+done
+```
+
+Both runs are finished when each pod has logged "done". Do not call `/stress` to check: after a
+run ends, a new call starts another one.
+
+```bash
+kubectl logs -n $NS simple-go-depl-0 -c goapp | grep stress   # the same for simple-go-depl-1
+```
+
+Then check the file:
+
+```bash
+kubectl exec -it -n $NS deploy/simple-go-depl-log-shell -- sh
+wc -l stress.log                                              # 2000
+cut -d' ' -f2,3 stress.log | sort | uniq -c                   # 1000 for each pod
+grep -vcE '^[^ ]+ [^ ]+ run=[0-9T]+ seq=[0-9]{4}/1000$' stress.log   # damaged lines: 0
+cut -d' ' -f2- stress.log | sort | uniq -d | wc -l            # duplicates: 0
+```
+
 ## Before you use it
 
 - This is a lab, not a production setup. The jump VM accepts SSH with a password, so
