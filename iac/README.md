@@ -21,7 +21,7 @@ az feature register --namespace Microsoft.ContainerService --name ApplicationLoa
 az feature list --namespace Microsoft.ContainerService -o table \
   --query "[?contains(name, 'ManagedGatewayAPIPreview') || contains(name, 'ApplicationLoadBalancerPreview')].{name:name, state:properties.state}"
 
-for ns in ContainerService Network NetworkFunction ServiceNetworking Storage Compute ManagedIdentity DevTestLab; do
+for ns in ContainerService Network NetworkFunction ServiceNetworking Storage Compute ManagedIdentity DevTestLab Insights OperationalInsights; do
   az provider register --namespace "Microsoft.$ns"
 done
 ```
@@ -42,6 +42,7 @@ AKS_NAME="aks-$PROJECT-$AKS_LOCATION_SHORT"
 az group create --name $INFRA_RG --location $AKS_LOCATION
 az group create --name $AKS_RG --location $AKS_LOCATION
 az deployment group create --resource-group $INFRA_RG --template-file iac/network-infra.bicep --parameters project=$PROJECT location=$AKS_LOCATION locationShort=$AKS_LOCATION_SHORT cidr="10.237.0.0/20" jumpVmInternalIp="10.237.0.60" sshSourceAddressPrefix="$SSH_SOURCE"
+az deployment group create --resource-group "$AKS_RG" --name aks-monitoring --template-file iac/aks-monitoring.bicep --parameters project="$PROJECT" location="$AKS_LOCATION" locationShort="$AKS_LOCATION_SHORT"
 az deployment group create --resource-group "$AKS_RG" --name aks --template-file iac/aks-alb-managed.bicep --parameters project="$PROJECT" location="$AKS_LOCATION" locationShort="$AKS_LOCATION_SHORT"
 az deployment group create --resource-group "$AKS_RG" --name alb-managed-rbac --template-file iac/alb-managed-rbac.bicep --parameters project="$PROJECT" location="$AKS_LOCATION" locationShort="$AKS_LOCATION_SHORT"
 az deployment group create --resource-group "$AKS_RG" --name aks-storage --template-file iac/aks-storage.bicep --parameters project="$PROJECT" location="$AKS_LOCATION" locationShort="$AKS_LOCATION_SHORT"
@@ -49,6 +50,31 @@ az deployment group create --resource-group "$AKS_RG" --name aks-storage --templ
 
 `alb-managed-rbac.bicep` is only needed for the Azure gateway (`azureAlbEnabled=true` in both
 `network-infra.bicep` and `aks-alb-managed.bicep`). The default is Envoy Gateway, see below.
+
+## Container logs
+
+Sends what the containers in `simple-go` and `envoy-gateway-system` write to standard output and
+standard error to a Log Analytics workspace, as the table `ContainerLogV2`. `aks-monitoring.bicep`
+creates the workspace and a data collection rule. The AKS template, with `monitoringEnabled`
+on by default, starts the `ama-logs` agent on every node and links it to the rule. The steps
+under "Infrastructure" deploy both, in this order. On a cluster deployed without monitoring, run
+both again; the node count and other settings stay as they are.
+
+```bash
+az deployment group create --resource-group "$AKS_RG" --name aks-monitoring --template-file iac/aks-monitoring.bicep --parameters project="$PROJECT" location="$AKS_LOCATION" locationShort="$AKS_LOCATION_SHORT"
+az deployment group create --resource-group "$AKS_RG" --name aks --template-file iac/aks-alb-managed.bicep --parameters project="$PROJECT" location="$AKS_LOCATION" locationShort="$AKS_LOCATION_SHORT"
+az aks command invoke -g "$AKS_RG" -n "$AKS_NAME" --command "kubectl get ds,deploy -n kube-system | grep ama-logs"
+```
+
+To deploy the cluster without log collection, pass `monitoringEnabled=false`. Change the collected
+namespaces with `namespaces` in `aks-monitoring.bicep`.
+
+- Cost: Log Analytics bills per GB received. Ingestion stops for the rest of the day after
+  `dailyQuotaGb` (1 GB by default). Retention up to 31 days is included.
+- The agent reaches Azure Monitor through the jump VM, like all outbound traffic. While the VM is
+  stopped, no logs arrive, and lines that the node deletes in the meantime are lost.
+
+`README.md` at the repository root has a test and queries.
 
 ## Attach the storage to AKS
 

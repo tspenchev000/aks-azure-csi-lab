@@ -12,6 +12,7 @@ What was built, and why it is the way it is:
 - **Workload**: goapp was changed from a Deployment to a StatefulSet when the volumes were added.
 - **Ingress**: moved from the Azure gateway add-on (Application Gateway for Containers) to Envoy Gateway. The add-on's templates remain, switched off.
 - **Outside access**: HTTPS goes through the jump VM, which needed the two security rules described under Infrastructure.
+- **Logging**: a shared NFS log file lost lines (see Storage), so logs now go to standard output and Container insights sends them to Log Analytics.
 - **Cluster users**: `iac/k8s/user-to-project.yaml` gives one user edit access to a namespace, and `tests/new-user.txt` is a manual test of client certificate sign-in. The AKS template does not enable Entra ID, so the user name in the RoleBinding must match the certificate's CN.
 
 ## Layout
@@ -59,6 +60,7 @@ build/publish.ps1                             # PowerShell: build and push the n
 - Static files are routed individually, so a new one needs its own route.
 - `stress.go` serves `GET /stress`, which appends numbered lines to `stress-<pod name>.log` in the directory named by `STRESS_DIR`, in the background, one run at a time per pod. `count`, `min` and `max` in the query string set the number of lines and the delay between them. If `STRESS_DIR` is unset, `/stress` is a 404. The root `README.md` has the test steps.
 - Every pod writes only its own files on the NFS share. Appends from pods on different nodes to one file overwrite each other, because each node caches the file and its size: a test with one shared `stress.log` lost most lines. Merge per-pod files when reading (`sort -m`).
+- `GET /stress-stdout` does the same as `/stress` but writes JSON lines (`log/slog`) to standard output, for the log collection test. goapp's own messages go to standard error.
 - `requestlog.go` appends every requested URL except the probes to the file named by the `REQUEST_LOG` environment variable, which the Helm chart sets. If it is unset, nothing is logged.
 
 ## Deployment
@@ -72,6 +74,7 @@ build/publish.ps1                             # PowerShell: build and push the n
 ## Infrastructure
 
 - The templates deploy to two resource groups: `network-infra.bicep` to `rg-<project>-<locationShort>-infra`, and the AKS and storage templates to `rg-<project>-<locationShort>`. They find each other's resources by names built from `project` and `locationShort`, so a renamed resource must be changed in every template that uses it.
+- Container logs go to Log Analytics: `aks-monitoring.bicep` creates the workspace (`log-<project>-<locationShort>`) and the data collection rule (`dcr-ci-...`), which filters by namespace. `aks-alb-managed.bicep` turns on the `omsagent` add-on (the `ama-logs` agent, signed in with managed identity) and associates the rule, unless `monitoringEnabled=false`; so deploy the monitoring template before the AKS template. The table is `ContainerLogV2`; the root `README.md` has queries.
 - `infraRefs.bicep` and `infraAksNetworkRole.bicep` are modules used by the AKS templates, not deployed on their own.
 - The jump VM is also the network gateway. AKS nodes send all outbound traffic through it, so image pulls fail while it is stopped. It forwards inbound port 443 to `subnet-ingress`. Its iptables and routing setup is the cloud-init text in `network-infra.bicep`.
 - SSH to the jump VM is allowed only from `sshSourceAddressPrefix`, a required parameter of `network-infra.bicep`. When your address changes, update the `Allow-SSH` rule.

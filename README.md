@@ -30,6 +30,7 @@ AKS nodes --all outbound traffic--> jump VM --> Internet
 |---|---|
 | `iac/` | Bicep templates for the network, AKS and storage. Start with [iac/README.md](iac/README.md) |
 | `iac/greenfield.md` | Delete everything and deploy it again, step by step |
+| `iac/aks-monitoring.bicep` | Log Analytics workspace and the rule that collects container logs |
 | `iac/k8s/` | Storage classes, a storage test pod, the Envoy Gateway setup, and a namespace with edit access for one user |
 | `build/` | Dockerfile, image publish script and Helm chart for goapp |
 | `goapp/` | The Go web server, standard library only |
@@ -100,6 +101,124 @@ wc -l /tmp/all.log
 
 An error is a line that is missing, duplicated or out of order. The merged log is in time order to
 within the accuracy of the node clocks.
+
+## Logs in Azure Monitor
+
+The usual way to log in Kubernetes is to write to standard output. The container runtime saves
+each container's output in files on its node, which `kubectl logs` reads. The node keeps only
+the newest part and deletes the files with the pod, so a log agent sends the lines on to a
+central store. Here that is Container insights: its agent, `ama-logs`, runs on every node and
+sends what the pods in `simple-go` and `envoy-gateway-system` write to a Log Analytics workspace.
+There all pods' lines are in one table, `ContainerLogV2`, kept for 30 days.
+
+```
+goapp stdout --> node log files --> ama-logs agent --> jump VM --> Log Analytics (ContainerLogV2)
+```
+
+`iac/README.md`, "Container logs", deploys the workspace and turns on the agent.
+
+### Test
+
+`GET /stress-stdout` works like `/stress`, with the same `count`, `min` and `max`, but writes
+JSON lines to standard output instead of a file:
+
+```json
+{"time":"2026-12-22T09:12:32.114Z","level":"INFO","msg":"stress","pod":"simple-go-depl-0","run":"20261222T091231","seq":1,"count":1000}
+```
+
+```bash
+NS=simple-go
+for p in simple-go-depl-0 simple-go-depl-1; do
+  kubectl exec -n $NS $p -c shell -- wget -qO- "http://localhost:8080/stress-stdout?count=10000&min=0&max=5ms"
+done
+kubectl logs -n $NS simple-go-depl-0 -c goapp | grep -c '"msg":"stress"'   # what the node still has
+```
+
+Lines take a few minutes to arrive in Log Analytics. The workspace stops taking data for the
+rest of the day after 1 GB (`dailyQuotaGb` in `aks-monitoring.bicep`), so missing lines after a
+very large run can mean that limit rather than a lost line.
+
+### Review
+
+In the Azure portal open the workspace `log-akscsi-itno`, or the AKS cluster, and choose
+**Logs**. Or from a shell signed in with `az login`, where the query command needs the
+`log-analytics` extension, which `az` offers to install:
+
+```bash
+WS=$(az deployment group show -g rg-akscsi-itno -n aks-monitoring --query properties.outputs.workspaceCustomerId.value -o tsv | tr -d '\r')
+az monitor log-analytics query -w "$WS" -o table --analytics-query 'ContainerLogV2 | where TimeGenerated > ago(1h) | take 10'
+```
+
+The portal does not show live logs for this cluster, because its API server is private.
+
+### Queries
+
+Did every stress line arrive? One row per run and pod; `missing` and `duplicates` should be 0:
+
+```kusto
+ContainerLogV2
+| where TimeGenerated > ago(1d) and PodNamespace == "simple-go" and ContainerName == "goapp"
+| extend m = parse_json(tostring(LogMessage))
+| where tostring(m.msg) == "stress"
+| summarize copies = count() by run = tostring(m.run), pod = tostring(m.pod), seq = toint(m.seq), expected = toint(m["count"])
+| summarize received = count(), duplicates = countif(copies > 1), expected = max(expected) by run, pod
+| extend missing = expected - received
+| order by run desc, pod asc
+```
+
+The newest goapp output, from both pods:
+
+```kusto
+ContainerLogV2
+| where TimeGenerated > ago(1h) and PodNamespace == "simple-go" and ContainerName == "goapp"
+| project TimeGenerated, PodName, LogSource, LogMessage
+| order by TimeGenerated desc
+| take 100
+```
+
+goapp's own messages, such as "starting server" and errors, which it writes to standard error:
+
+```kusto
+ContainerLogV2
+| where TimeGenerated > ago(1d) and PodNamespace == "simple-go" and LogSource == "stderr"
+| project TimeGenerated, PodName, ContainerName, LogMessage
+| order by TimeGenerated desc
+```
+
+Lines per second for each pod, as a chart:
+
+```kusto
+ContainerLogV2
+| where TimeGenerated > ago(1h) and PodNamespace == "simple-go" and ContainerName == "goapp"
+| summarize lines = count() by bin(TimeGenerated, 1s), PodName
+| render timechart
+```
+
+How long lines took to arrive:
+
+```kusto
+ContainerLogV2
+| where TimeGenerated > ago(1h) and PodNamespace == "simple-go"
+| extend delay = ingestion_time() - TimeGenerated
+| summarize avg(delay), percentile(delay, 95), max(delay)
+```
+
+Requests through Envoy that mention a path, for example `/stress`:
+
+```kusto
+ContainerLogV2
+| where TimeGenerated > ago(1d) and PodNamespace == "envoy-gateway-system"
+| where tostring(LogMessage) has "/stress"
+| project TimeGenerated, LogMessage
+```
+
+Pod restarts and failed scheduling:
+
+```kusto
+KubeEvents
+| where TimeGenerated > ago(1d) and Namespace == "simple-go" and Reason in ("BackOff", "FailedScheduling", "Killing")
+| project TimeGenerated, Name, Reason, Message
+```
 
 ## Before you use it
 

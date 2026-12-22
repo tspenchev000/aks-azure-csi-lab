@@ -40,6 +40,13 @@ param dnsServiceIP string = '10.240.0.10'
 @description('Installs the Azure ALB controller and the AKS-managed Gateway API CRDs. Keep false with Envoy Gateway, which installs its own, newer CRDs. Use the same value in network-infra.bicep.')
 param azureAlbEnabled bool = false
 
+@description('Sends container logs to Log Analytics (Container insights). Deploy aks-monitoring.bicep first: this uses its workspace and data collection rule. Set false to deploy without them.')
+param monitoringEnabled bool = true
+
+// Created by aks-monitoring.bicep.
+var workspaceId = resourceId('Microsoft.OperationalInsights/workspaces', 'log-${project}-${locationShort}')
+var dataCollectionRuleId = resourceId('Microsoft.Insights/dataCollectionRules', 'dcr-ci-${project}-${locationShort}')
+
 module networkRefs './infraRefs.bicep' = {
   name: 'infraRefs'
   scope: resourceGroup(infraResourceGroupName)
@@ -140,10 +147,31 @@ resource aks 'Microsoft.ContainerService/managedClusters@2025-09-02-preview' = {
     apiServerAccessProfile: {
       enablePrivateCluster: true
     }
+
+    // The monitoring agent signs in with its managed identity, not a workspace key.
+    addonProfiles: monitoringEnabled ? {
+      omsagent: {
+        enabled: true
+        config: {
+          logAnalyticsWorkspaceResourceID: workspaceId
+          useAADAuth: 'true'
+        }
+      }
+    } : {}
   }
   dependsOn: [
     aksNetworkRole
   ]
+}
+
+// Tells the monitoring agent what to collect and where to send it.
+resource containerInsightsRule 'Microsoft.Insights/dataCollectionRuleAssociations@2023-03-11' = if (monitoringEnabled) {
+  name: 'ContainerInsightsExtension'
+  scope: aks
+  properties: {
+    dataCollectionRuleId: dataCollectionRuleId
+    description: 'Container logs, pods and events to Log Analytics'
+  }
 }
 
 output aksName string = aks.name

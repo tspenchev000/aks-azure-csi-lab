@@ -58,9 +58,11 @@ echo "$JUMP_IP"
 ## 3. AKS and storage
 
 `alb-managed-rbac.bicep` is not needed: it is only for the Azure gateway, which is off.
+`aks-monitoring.bicep` must come before the cluster, which sends its container logs there.
 
 ```bash
 az group create --name "$AKS_RG" --location "$AKS_LOCATION"
+az deployment group create --resource-group "$AKS_RG" --name aks-monitoring --template-file iac/aks-monitoring.bicep --parameters project="$PROJECT" location="$AKS_LOCATION" locationShort="$AKS_LOCATION_SHORT"
 az deployment group create --resource-group "$AKS_RG" --name aks --template-file iac/aks-alb-managed.bicep --parameters project="$PROJECT" location="$AKS_LOCATION" locationShort="$AKS_LOCATION_SHORT"
 az deployment group create --resource-group "$AKS_RG" --name aks-storage --template-file iac/aks-storage.bicep --parameters project="$PROJECT" location="$AKS_LOCATION" locationShort="$AKS_LOCATION_SHORT"
 ```

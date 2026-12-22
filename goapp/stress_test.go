@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -50,6 +52,33 @@ func TestStressTwoWriters(t *testing.T) {
 			if !re.MatchString(line) {
 				t.Errorf("%s line %d = %q", host, i+1, line)
 			}
+		}
+	}
+}
+
+func TestStressStdout(t *testing.T) {
+	s := newServer()
+	var out bytes.Buffer
+	s.stdoutStress = &stressWriter{out: &out, host: "pod-0"}
+	if w := get(s.routes(), "/stress-stdout?count=3&min=0"); w.Code != http.StatusAccepted || !strings.Contains(w.Body.String(), "standard output") {
+		t.Fatalf("code = %d, body = %q", w.Code, w.Body.String())
+	}
+	s.stdoutStress.wg.Wait()
+
+	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("got %d lines, want 3:\n%s", len(lines), out.String())
+	}
+	for i, line := range lines {
+		var m struct {
+			Msg, Pod, Run string
+			Seq, Count    int
+		}
+		if err := json.Unmarshal([]byte(line), &m); err != nil {
+			t.Fatalf("line %d: %v: %s", i+1, err, line)
+		}
+		if m.Msg != "stress" || m.Pod != "pod-0" || m.Run == "" || m.Seq != i+1 || m.Count != 3 {
+			t.Errorf("line %d = %s", i+1, line)
 		}
 	}
 }

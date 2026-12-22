@@ -2,7 +2,9 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"log"
+	"log/slog"
 	"math/rand/v2"
 	"net/http"
 	"os"
@@ -21,12 +23,14 @@ const (
 	stressMaxWait  = time.Minute
 )
 
-// stressWriter appends numbered lines to a file of its own in a shared
-// directory. Each pod writes only its own file, because appends from several
-// NFS clients to one file overwrite each other. Merge the files to read them.
+// stressWriter writes numbered lines, either to a file of its own in a shared
+// directory or to standard output. Each pod writes only its own file, because
+// appends from several NFS clients to one file overwrite each other. Merge the
+// files to read them.
 type stressWriter struct {
-	path string
-	host string // the pod name, which tells the files and lines apart
+	path string    // file to append to; empty means standard output
+	out  io.Writer // standard output, replaced in tests
+	host string    // the pod name, which tells the files and lines apart
 
 	mu      sync.Mutex
 	run     stressRun // the current or last run
@@ -48,6 +52,24 @@ func newStressWriter(dir string) *stressWriter {
 		host = "unknown"
 	}
 	return &stressWriter{path: filepath.Join(dir, "stress-"+host+".log"), host: host}
+}
+
+// newStdoutStressWriter writes JSON lines to standard output, where Kubernetes
+// collects them and a log agent can send them on.
+func newStdoutStressWriter() *stressWriter {
+	host, err := os.Hostname()
+	if err != nil {
+		host = "unknown"
+	}
+	return &stressWriter{out: os.Stdout, host: host}
+}
+
+// dest names where the lines go, for messages.
+func (sw *stressWriter) dest() string {
+	if sw.path == "" {
+		return "standard output"
+	}
+	return sw.path
 }
 
 // parseStressRun reads the run settings from the query string.
@@ -111,18 +133,35 @@ func (sw *stressWriter) write(run stressRun) {
 		sw.mu.Unlock()
 	}()
 
-	f, err := os.OpenFile(sw.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if err != nil {
-		log.Printf("stress: %v", err)
-		return
+	// To standard output as JSON, which log stores can query by field:
+	// {"time":"...","level":"INFO","msg":"stress","pod":"...","run":"...","seq":1,"count":1000}
+	var jsonOut *slog.Logger
+	var f *os.File
+	if sw.path == "" {
+		jsonOut = slog.New(slog.NewJSONHandler(sw.out, nil))
+	} else {
+		var err error
+		f, err = os.OpenFile(sw.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		if err != nil {
+			log.Printf("stress: %v", err)
+			return
+		}
+		defer f.Close()
 	}
-	defer f.Close()
 
-	log.Printf("stress: run %s writing %d lines to %s every %v to %v", run.id, run.count, sw.path, run.minDelay, run.maxDelay)
+	log.Printf("stress: run %s writing %d lines to %s every %v to %v", run.id, run.count, sw.dest(), run.minDelay, run.maxDelay)
 	width := len(strconv.Itoa(run.count))
 	for i := 1; i <= run.count; i++ {
 		if d := run.minDelay + rand.N(run.maxDelay-run.minDelay+1); d > 0 {
 			time.Sleep(d)
+		}
+		if jsonOut != nil {
+			// One write per line, as for the file.
+			jsonOut.Info("stress", "pod", sw.host, "run", run.id, "seq", i, "count", run.count)
+			sw.mu.Lock()
+			sw.written = i
+			sw.mu.Unlock()
+			continue
 		}
 		// One write per line, which the kernel sends to the share in batches.
 		line := fmt.Sprintf("%s %s run=%s seq=%0*d/%d\n", time.Now().UTC().Format(time.RFC3339Nano), sw.host, run.id, width, i, run.count)
@@ -137,13 +176,12 @@ func (sw *stressWriter) write(run stressRun) {
 	log.Printf("stress: run %s done", run.id)
 }
 
-// handleStress starts a run, or reports the one in progress.
-func (s *server) handleStress(w http.ResponseWriter, r *http.Request) {
-	if s.stress == nil {
+// handleStress starts a run of sw, or reports the one in progress.
+func (s *server) handleStress(w http.ResponseWriter, r *http.Request, sw *stressWriter) {
+	if sw == nil {
 		s.render(w, r, http.StatusNotFound, "notfound", "Page not found", nil)
 		return
 	}
-	sw := s.stress
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	run, err := parseStressRun(r)
@@ -158,9 +196,9 @@ func (s *server) handleStress(w http.ResponseWriter, r *http.Request) {
 		written := sw.written
 		sw.mu.Unlock()
 		w.WriteHeader(http.StatusConflict)
-		fmt.Fprintf(w, "%s: run %s is still running, %d of %d lines written to %s\n", sw.host, run.id, written, run.count, sw.path)
+		fmt.Fprintf(w, "%s: run %s is still running, %d of %d lines written to %s\n", sw.host, run.id, written, run.count, sw.dest())
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)
-	fmt.Fprintf(w, "%s: started run %s, writing %d lines to %s every %v to %v\n", sw.host, run.id, run.count, sw.path, run.minDelay, run.maxDelay)
+	fmt.Fprintf(w, "%s: started run %s, writing %d lines to %s every %v to %v\n", sw.host, run.id, run.count, sw.dest(), run.minDelay, run.maxDelay)
 }

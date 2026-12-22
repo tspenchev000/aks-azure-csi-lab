@@ -35,7 +35,8 @@ type server struct {
 	mu    sync.Mutex
 	notes []note // newest first
 
-	stress *stressWriter // nil unless STRESS_DIR is set
+	stress       *stressWriter // to files, nil unless STRESS_DIR is set
+	stdoutStress *stressWriter // to standard output
 }
 
 // page is the data passed to every template.
@@ -61,7 +62,7 @@ type statusData struct {
 }
 
 func newServer() *server {
-	s := &server{started: time.Now(), pages: map[string]*template.Template{}}
+	s := &server{started: time.Now(), pages: map[string]*template.Template{}, stdoutStress: newStdoutStressWriter()}
 	for _, name := range []string{"home", "about", "notes", "status", "notfound"} {
 		s.pages[name] = template.Must(template.ParseFS(files, "templates/layout.html", "templates/"+name+".html"))
 	}
@@ -75,7 +76,8 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /notes", s.listNotes)
 	mux.HandleFunc("POST /notes", s.addNote)
 	mux.HandleFunc("GET /status", s.status)
-	mux.HandleFunc("GET /stress", s.handleStress)
+	mux.HandleFunc("GET /stress", func(w http.ResponseWriter, r *http.Request) { s.handleStress(w, r, s.stress) })
+	mux.HandleFunc("GET /stress-stdout", func(w http.ResponseWriter, r *http.Request) { s.handleStress(w, r, s.stdoutStress) })
 	mux.HandleFunc("GET /livez", healthy)
 	mux.HandleFunc("GET /readyz", healthy)
 	mux.Handle("GET /static/style.css", http.FileServerFS(files))
