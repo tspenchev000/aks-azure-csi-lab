@@ -26,7 +26,7 @@ func postNote(h http.Handler, text, origin string) *httptest.ResponseRecorder {
 }
 
 func TestPages(t *testing.T) {
-	h := newServer().routes()
+	h := newServer("dev").routes()
 	tests := []struct {
 		path string
 		code int
@@ -55,7 +55,7 @@ func TestPages(t *testing.T) {
 }
 
 func TestAddNoteIsEscaped(t *testing.T) {
-	h := newServer().routes()
+	h := newServer("dev").routes()
 	if w := postNote(h, "<b>hi</b>", ""); w.Code != http.StatusSeeOther {
 		t.Fatalf("code = %d, want %d", w.Code, http.StatusSeeOther)
 	}
@@ -76,7 +76,7 @@ func TestAddNoteRejected(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s := newServer()
+			s := newServer("dev")
 			if w := postNote(s.routes(), tt.text, tt.origin); w.Code != tt.code {
 				t.Errorf("code = %d, want %d", w.Code, tt.code)
 			}
@@ -89,13 +89,13 @@ func TestAddNoteRejected(t *testing.T) {
 
 func TestLineBreaksCountOnce(t *testing.T) {
 	text := "a" + strings.Repeat("\r\n", maxNoteLength-2) + "b"
-	if w := postNote(newServer().routes(), text, ""); w.Code != http.StatusSeeOther {
+	if w := postNote(newServer("dev").routes(), text, ""); w.Code != http.StatusSeeOther {
 		t.Errorf("code = %d, want %d", w.Code, http.StatusSeeOther)
 	}
 }
 
 func TestOldNotesAreDropped(t *testing.T) {
-	s := newServer()
+	s := newServer("dev")
 	h := s.routes()
 	for range maxNotes + 5 {
 		postNote(h, "x", "")

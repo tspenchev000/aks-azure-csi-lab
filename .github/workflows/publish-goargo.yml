@@ -1,0 +1,53 @@
+# Publishes the app as zorotonet/goargo, for the on-prem cluster, when a tag
+# goargo-v<version> is pushed. The version is only in the tag:
+#   git tag goargo-v0.1.1 && git push origin goargo-v0.1.1
+# It deploys nothing: set the version in argocdk8s/<env>/kustomization.yaml of
+# the repository k8s-onprem, and Argo CD does the rest.
+name: publish goargo
+
+on:
+  push:
+    tags: ["goargo-v*.*.*"]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - name: The version is valid and not on Docker Hub yet
+        id: check
+        run: |
+          v="${GITHUB_REF_NAME#goargo-v}"
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::the tag must look like goargo-v0.1.1"; exit 1; }
+          if docker manifest inspect "zorotonet/goargo:$v" > /dev/null 2>&1; then
+            echo "::error::zorotonet/goargo:$v is already on Docker Hub"; exit 1
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: [checks, version]
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      # No "latest": every environment names the version it runs.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: goapp
+          file: build/Dockerfile
+          platforms: linux/amd64
+          provenance: false
+          push: true
+          tags: zorotonet/goargo:${{ needs.version.outputs.version }}

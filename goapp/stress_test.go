@@ -15,13 +15,13 @@ import (
 )
 
 func testStress(dir, host string) *server {
-	s := newServer()
+	s := newServer("dev")
 	s.stress = &stressWriter{path: filepath.Join(dir, "stress-"+host+".log"), host: host}
 	return s
 }
 
 func TestStressDisabled(t *testing.T) {
-	if w := get(newServer().routes(), "/stress"); w.Code != http.StatusNotFound {
+	if w := get(newServer("dev").routes(), "/stress"); w.Code != http.StatusNotFound {
 		t.Errorf("code = %d, want %d", w.Code, http.StatusNotFound)
 	}
 }
@@ -57,7 +57,7 @@ func TestStressTwoWriters(t *testing.T) {
 }
 
 func TestStressStdout(t *testing.T) {
-	s := newServer()
+	s := newServer("dev")
 	var out bytes.Buffer
 	s.stdoutStress = &stressWriter{out: &out, host: "pod-0"}
 	if w := get(s.routes(), "/stress-stdout?count=3&min=0"); w.Code != http.StatusAccepted || !strings.Contains(w.Body.String(), "standard output") {

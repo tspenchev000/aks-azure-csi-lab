@@ -15,7 +15,7 @@ func TestRequestLog(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		h := logRequests(newServer().routes(), f)
+		h := logRequests(newServer("dev").routes(), f)
 		for _, u := range urls {
 			get(h, u)
 		}

@@ -2,6 +2,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -15,9 +16,18 @@ import (
 
 func main() {
 	addr := flag.String("addr", "localhost:8080", "address to listen on")
+	// GOAPP_ENV is set in the deployment. It selects the Vault role and secret.
+	env := flag.String("env", cmp.Or(os.Getenv("GOAPP_ENV"), "dev"), "environment: dev, uat or prod")
 	flag.Parse()
+	if !validEnv(*env) {
+		log.Fatalf("unknown environment %q: use dev, uat or prod", *env)
+	}
 
-	s := newServer()
+	s := newServer(*env)
+	// Set in the deployment. Without it, /secrets says that Vault is not set up.
+	if vaultAddr := os.Getenv("VAULT_ADDR"); vaultAddr != "" {
+		s.vault = newVaultClient(vaultAddr, *env, os.Getenv("VAULT_JWT_FILE"))
+	}
 	// Set by the Helm chart. Without it, /stress is not found.
 	if dir := os.Getenv("STRESS_DIR"); dir != "" {
 		s.stress = newStressWriter(dir)
@@ -47,7 +57,7 @@ func main() {
 
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
-	log.Printf("starting server on http://%s", *addr)
+	log.Printf("starting server on http://%s, environment %s", *addr, *env)
 
 	select {
 	case err := <-errc:

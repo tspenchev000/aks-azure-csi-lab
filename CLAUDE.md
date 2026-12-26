@@ -62,11 +62,14 @@ python3 build/cleanup-tags.py zorotonet/simple-web-go --dry-run   # list the old
 - `stress.go` serves `GET /stress`, which appends numbered lines to `stress-<pod name>.log` in the directory named by `STRESS_DIR`, in the background, one run at a time per pod. `count`, `min` and `max` in the query string set the number of lines and the delay between them. If `STRESS_DIR` is unset, `/stress` is a 404. The root `README.md` has the test steps.
 - Every pod writes only its own files on the NFS share. Appends from pods on different nodes to one file overwrite each other, because each node caches the file and its size: a test with one shared `stress.log` lost most lines. Merge per-pod files when reading (`sort -m`).
 - `GET /stress-stdout` does the same as `/stress` but writes JSON lines (`log/slog`) to standard output, for the log collection test. goapp's own messages go to standard error.
+- `-env` (default from `GOAPP_ENV`, else `dev`) is `dev`, `uat` or `prod`; anything else stops the start.
+- `vault.go` serves `GET /secrets`: it signs in to Vault with the token file in `VAULT_JWT_FILE` as the role `go-<env>` and reads `secret/<env>`, on every request. Without `VAULT_ADDR` the page is a 404. Only the on-prem cluster uses it: repository `k8s-onprem` has the Vault side (`ansible/roles/vault`) and the manifests (`argocdk8s/`), with the image `zorotonet/goargo` built from this source.
 - `requestlog.go` appends every requested URL except the probes to the file named by the `REQUEST_LOG` environment variable, which the Helm chart sets. If it is unset, nothing is logged.
 
 ## Deployment
 
 - GitHub Actions (`.github/workflows/`): `ci.yml` runs the commands above on every push and pull request. Pushing a tag `v<version>` runs `publish.yml`, which needs that version in `build/VERSION`, `image.tag` and `appVersion` first, pushes the image and then runs `cleanup.yml`. The cleanup keeps the newest 8 version tags and the deployed one. Docker Hub secrets live in the GitHub environment `release`. Actions are pinned to commit SHAs, with the version in a comment. CI checks out LF line endings, so `gofmt -l` works there as is.
+- `publish-goargo.yml` publishes the same source as `zorotonet/goargo:<version>` when a tag `goargo-v<version>` is pushed. Its versions are independent of `build/VERSION`.
 - `publish.ps1` only updates `build/VERSION`. To deploy the new image, also set `image.tag` in `build/helm/values.yaml` and `appVersion` in `Chart.yaml`.
 - goapp runs as a StatefulSet, because each pod needs its own ReadWriteOnce disk at `/data`. All pods share one ReadWriteMany volume at `/log`. goapp does not use `/data` yet.
 - The chart runs two replicas for the stress test, and a `log-shell` Deployment (busybox) that mounts only `/log`, for reading the stress files (`logShell` in `values.yaml`).

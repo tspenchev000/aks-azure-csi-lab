@@ -29,6 +29,7 @@ type note struct {
 
 // server holds the parsed templates and the in-memory notes.
 type server struct {
+	env     string // dev, uat or prod
 	started time.Time
 	pages   map[string]*template.Template
 
@@ -37,12 +38,15 @@ type server struct {
 
 	stress       *stressWriter // to files, nil unless STRESS_DIR is set
 	stdoutStress *stressWriter // to standard output
+
+	vault *vaultClient // nil unless VAULT_ADDR is set
 }
 
 // page is the data passed to every template.
 type page struct {
 	Title string
 	Path  string
+	Env   string
 	Data  any
 }
 
@@ -61,9 +65,14 @@ type statusData struct {
 	Notes      int
 }
 
-func newServer() *server {
-	s := &server{started: time.Now(), pages: map[string]*template.Template{}, stdoutStress: newStdoutStressWriter()}
-	for _, name := range []string{"home", "about", "notes", "status", "notfound"} {
+// validEnv tells whether env is one that the app can be installed for.
+func validEnv(env string) bool {
+	return env == "dev" || env == "uat" || env == "prod"
+}
+
+func newServer(env string) *server {
+	s := &server{env: env, started: time.Now(), pages: map[string]*template.Template{}, stdoutStress: newStdoutStressWriter()}
+	for _, name := range []string{"home", "about", "notes", "status", "secrets", "notfound"} {
 		s.pages[name] = template.Must(template.ParseFS(files, "templates/layout.html", "templates/"+name+".html"))
 	}
 	return s
@@ -76,6 +85,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /notes", s.listNotes)
 	mux.HandleFunc("POST /notes", s.addNote)
 	mux.HandleFunc("GET /status", s.status)
+	mux.HandleFunc("GET /secrets", s.secrets)
 	mux.HandleFunc("GET /stress", func(w http.ResponseWriter, r *http.Request) { s.handleStress(w, r, s.stress) })
 	mux.HandleFunc("GET /stress-stdout", func(w http.ResponseWriter, r *http.Request) { s.handleStress(w, r, s.stdoutStress) })
 	mux.HandleFunc("GET /livez", healthy)
@@ -88,9 +98,9 @@ func (s *server) routes() http.Handler {
 	return http.NewCrossOriginProtection().Handler(mux)
 }
 
-// healthy answers the Kubernetes liveness and readiness probes. The server has no
-// external dependencies and is fully set up before it listens, so being able to
-// respond means it is both live and ready.
+// healthy answers the Kubernetes liveness and readiness probes. The server is
+// fully set up before it listens, so being able to respond means it is both live and
+// ready. Vault is left out on purpose: only /secrets needs it.
 func healthy(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
@@ -159,7 +169,7 @@ func (s *server) status(w http.ResponseWriter, r *http.Request) {
 // render buffers the page first, so a template error never sends half a page.
 func (s *server) render(w http.ResponseWriter, r *http.Request, code int, name, title string, data any) {
 	var buf bytes.Buffer
-	if err := s.pages[name].ExecuteTemplate(&buf, "layout", page{title, r.URL.Path, data}); err != nil {
+	if err := s.pages[name].ExecuteTemplate(&buf, "layout", page{title, r.URL.Path, s.env, data}); err != nil {
 		log.Printf("render %s: %v", name, err)
 		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return

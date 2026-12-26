@@ -50,6 +50,24 @@ Try only the storage, on a cluster deployed as in [iac/README.md](iac/README.md)
 `iac/k8s/storage-classes.yaml` and then `iac/k8s/example-storage.yaml`, as described under
 "Attach the storage to AKS".
 
+## Environments and Vault
+
+goapp runs as `dev`, `uat` or `prod`: `go run . -env uat`, or the environment variable `GOAPP_ENV`.
+The default is `dev`. The navigation bar shows the environment.
+
+With `VAULT_ADDR` set, the page `/secrets` shows `db_user` and `db_pass` of that environment, read from
+`secret/<env>` in HashiCorp Vault on every request. The pod signs in with its own Kubernetes token
+(`VAULT_JWT_FILE`), so it needs no Vault credential. The page is a demonstration: it shows the values
+to everyone who can open it.
+
+The chart here doesn't use this. The on-prem cluster in
+[k8s-onprem](https://github.com/tspenchev000/k8s-onprem) does: Argo CD deploys the image
+`zorotonet/goargo` there, built from the same source. A tag `goargo-v<version>` publishes it:
+
+```bash
+git tag goargo-v0.1.1 && git push origin goargo-v0.1.1
+```
+
 ## Shared log test
 
 Tests writing logs from several pods to the NFS share without losing lines.
@@ -244,6 +262,7 @@ KubePodInventory
 |---|---|---|
 | `checks` (`ci.yml`) | every push to `main` and every pull request | `go vet`, `gofmt` and `go test`; `helm lint` and `helm template`; `az bicep build` for every template; a `docker build` without pushing. Needs no secrets |
 | `publish image` (`publish.yml`) | a pushed tag `v*.*.*` | runs the checks, makes sure the version is the same in the tag, `build/VERSION`, `image.tag` in `values.yaml` and `appVersion` in `Chart.yaml`, and is not on Docker Hub yet, then pushes `zorotonet/simple-web-go:<version>` and `:latest`, then runs the cleanup |
+| `publish goargo` (`publish-goargo.yml`) | a pushed tag `goargo-v*.*.*` | runs the checks, makes sure the version is not on Docker Hub yet, and pushes `zorotonet/goargo:<version>` for the on-prem cluster. No other file holds this version, and old ones are not deleted |
 | `cleanup images` (`cleanup.yml`) | after each publish, or by hand from the Actions tab | deletes old version tags from Docker Hub, keeping the newest 8 and the version that `values.yaml` deploys. `latest` is never deleted. A run by hand is a dry run unless you clear the option |
 
 To release a new image:

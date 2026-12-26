@@ -13,6 +13,8 @@
       <a href="/about"{{if eq .Path "/about"}} aria-current="page"{{end}}>About</a>
       <a href="/notes"{{if eq .Path "/notes"}} aria-current="page"{{end}}>Notes</a>
       <a href="/status"{{if eq .Path "/status"}} aria-current="page"{{end}}>Status</a>
+      <a href="/secrets"{{if eq .Path "/secrets"}} aria-current="page"{{end}}>Secrets</a>
+      <span class="env">{{.Env}}</span>
     </nav>
   </header>
   <main>
