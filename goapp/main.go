@@ -54,6 +54,22 @@ func main() {
 		handler = logRequests(handler, f)
 	}
 
+	// Set in the deployment. Without it, there are no traces.
+	if os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT") != "" {
+		stopTracing, err := startTracing(context.Background(), *env)
+		if err != nil {
+			log.Fatalf("tracing: %v", err)
+		}
+		defer func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			if err := stopTracing(ctx); err != nil {
+				log.Printf("tracing: %v", err)
+			}
+		}()
+		handler = traceRequests(handler)
+	}
+
 	srv := &http.Server{
 		Addr:              *addr,
 		Handler:           handler,

@@ -39,7 +39,7 @@ AKS nodes --all outbound traffic--> jump VM --> Internet
 
 ## Quick start
 
-Run the app locally (Go 1.25 or later), then open http://localhost:8080:
+Run the app locally (Go 1.26 or later), then open http://localhost:8080:
 
 ```bash
 cd goapp

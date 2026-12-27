@@ -17,7 +17,7 @@ What was built, and why it is the way it is:
 
 ## Layout
 
-- `goapp/`: a Go web server (Go 1.25+, standard library only). It is its own module, so run Go commands from inside `goapp/`.
+- `goapp/`: a Go web server (Go 1.26+, standard library plus the OpenTelemetry SDK). It is its own module, so run Go commands from inside `goapp/`.
 - `build/`: the Dockerfile, the publish script and the Helm chart that deploys goapp.
 - `iac/`: Bicep templates for the Azure network, a private AKS cluster and its storage. `iac/README.md` has the provisioning steps and their order, and `iac/greenfield.md` a full delete and redeploy.
 - `tests/`: manual test notes, not run by any tool.
@@ -65,6 +65,7 @@ python3 build/cleanup-tags.py zorotonet/simple-web-go --dry-run   # list the old
 - `-env` (default from `GOAPP_ENV`, else `dev`) is `dev`, `uat` or `prod`; anything else stops the start.
 - `vault.go` serves `GET /secrets`: it signs in to Vault with the token file in `VAULT_JWT_FILE` as the role `go-<env>` and reads `secret/<env>`, on every request. Without `VAULT_ADDR` the page is a 404. Only the on-prem cluster uses it: repository `k8s-onprem` has the Vault side (`ansible/roles/vault`) and the manifests (`argocdk8s/`), with the image `zorotonet/goargo` built from this source.
 - `metrics.go` serves request durations and a few Go values for Prometheus at `/metrics` on the port in `METRICS_ADDR`, separate from the pages. Without it, nothing is measured. Only the on-prem cluster sets it. The metric names follow OpenTelemetry; the dashboard in `k8s-onprem` depends on them. Label values must come from a small fixed set, never from the URL.
+- `tracing.go` sends an OpenTelemetry trace of every request except the probes, with the calls to Vault in it, when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. Only the on-prem cluster sets it. The tracing layer must stay outside `metrics.measure`: it copies the request, and both read the route that the mux writes into it. Trace headers of visitors are ignored on purpose.
 - `requestlog.go` appends every requested URL except the probes to the file named by the `REQUEST_LOG` environment variable, which the Helm chart sets. If it is unset, nothing is logged.
 
 ## Deployment

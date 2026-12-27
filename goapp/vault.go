@@ -35,7 +35,7 @@ func newVaultClient(addr, env, tokenFile string) *vaultClient {
 		role:      "go-" + env,
 		path:      "secret/data/" + env,
 		tokenFile: tokenFile,
-		http:      &http.Client{Timeout: 4 * time.Second},
+		http:      &http.Client{Timeout: 4 * time.Second, Transport: traceCalls(http.DefaultTransport)},
 	}
 }
 
@@ -121,7 +121,7 @@ func (s *server) secrets(w http.ResponseWriter, r *http.Request) {
 	}
 	secret, err := s.vault.read(r.Context())
 	if err != nil {
-		log.Printf("vault: %v", err)
+		log.Printf("vault: %v (trace %s)", err, traceID(r.Context()))
 		data.Error = "Could not read the secrets from Vault. The reason is in the log."
 		s.render(w, r, http.StatusBadGateway, "secrets", "Secrets", data)
 		return
