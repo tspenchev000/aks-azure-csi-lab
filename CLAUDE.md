@@ -64,6 +64,7 @@ python3 build/cleanup-tags.py zorotonet/simple-web-go --dry-run   # list the old
 - `GET /stress-stdout` does the same as `/stress` but writes JSON lines (`log/slog`) to standard output, for the log collection test. goapp's own messages go to standard error.
 - `-env` (default from `GOAPP_ENV`, else `dev`) is `dev`, `uat` or `prod`; anything else stops the start.
 - `vault.go` serves `GET /secrets`: it signs in to Vault with the token file in `VAULT_JWT_FILE` as the role `go-<env>` and reads `secret/<env>`, on every request. Without `VAULT_ADDR` the page is a 404. Only the on-prem cluster uses it: repository `k8s-onprem` has the Vault side (`ansible/roles/vault`) and the manifests (`argocdk8s/`), with the image `zorotonet/goargo` built from this source.
+- `metrics.go` serves request durations and a few Go values for Prometheus at `/metrics` on the port in `METRICS_ADDR`, separate from the pages. Without it, nothing is measured. Only the on-prem cluster sets it. The metric names follow OpenTelemetry; the dashboard in `k8s-onprem` depends on them. Label values must come from a small fixed set, never from the URL.
 - `requestlog.go` appends every requested URL except the probes to the file named by the `REQUEST_LOG` environment variable, which the Helm chart sets. If it is unset, nothing is logged.
 
 ## Deployment

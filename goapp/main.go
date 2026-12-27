@@ -33,6 +33,17 @@ func main() {
 		s.stress = newStressWriter(dir)
 	}
 	handler := s.routes()
+	errc := make(chan error, 2)
+	// Set in the deployment. Without it, nothing is measured. A port of its own, so that
+	// the metrics aren't public with the pages.
+	if metricsAddr := os.Getenv("METRICS_ADDR"); metricsAddr != "" {
+		m := newMetrics()
+		handler = m.measure(handler)
+		mux := http.NewServeMux()
+		mux.Handle("GET /metrics", m)
+		metricsSrv := &http.Server{Addr: metricsAddr, Handler: mux, ReadTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second}
+		go func() { errc <- metricsSrv.ListenAndServe() }()
+	}
 	// Set by the Helm chart. Without it, requests are not logged.
 	if path := os.Getenv("REQUEST_LOG"); path != "" {
 		f, err := openRequestLog(path)
@@ -55,7 +66,6 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
 	log.Printf("starting server on http://%s, environment %s", *addr, *env)
 
