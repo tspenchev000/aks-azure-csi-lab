@@ -33,6 +33,15 @@ func main() {
 		s.stress = newStressWriter(dir)
 	}
 	handler := s.routes()
+	// For tests of the metrics and traces, such as "1ms-1000ms". Without it, nothing waits.
+	if delay := os.Getenv("RESPONSE_DELAY"); delay != "" {
+		lowest, highest, err := parseDelay(delay)
+		if err != nil {
+			log.Fatalf("RESPONSE_DELAY: %v", err)
+		}
+		log.Printf("every page waits %s to %s", lowest, highest)
+		handler = delayRequests(handler, lowest, highest)
+	}
 	errc := make(chan error, 2)
 	// Set in the deployment. Without it, nothing is measured. A port of its own, so that
 	// the metrics aren't public with the pages.
